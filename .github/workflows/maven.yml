@@ -43,5 +43,5 @@ jobs:
           context: .
           push: true
           tags: |
-            vinaykarthikk/jenkins-demo:latest
-            vinaykarthikk/jenkins-demo:${{ github.sha }}
+            vinaykarthikk/jenkins-demo-actions:latest
+            vinaykarthikk/jenkins-demo-actions:${{ github.sha }}
