@@ -1,0 +1,8 @@
+version: 0.0
+os: linux
+
+files:
+  - source: /
+    destination: /opt/github-actions-demo
+
+file_exists_behavior: OVERWRITE
