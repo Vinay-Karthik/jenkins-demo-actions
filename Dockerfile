@@ -41,21 +41,14 @@
 
 
 
-FROM eclipse-temurin:21-jre AS builder
-
-WORKDIR /app
-
-COPY target/*.jar application.jar
-
-RUN java -Djarmode=tools -jar application.jar extract --layers
 
 FROM eclipse-temurin:21-jre
 
 WORKDIR /app
 
-COPY --from=builder /app/application/dependencies/ ./
-COPY --from=builder /app/application/spring-boot-loader/ ./
-COPY --from=builder /app/application/snapshot-dependencies/ ./
-COPY --from=builder /app/application/application/ ./
+COPY target/*.jar application.jar
 
-ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]
+EXPOSE 8080
+
+ENTRYPOINT ["java", "-jar", "application.jar"]
+
