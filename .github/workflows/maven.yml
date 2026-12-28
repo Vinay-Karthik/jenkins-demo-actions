@@ -13,7 +13,7 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Java 21
         uses: actions/setup-java@v5
@@ -25,37 +25,64 @@ jobs:
       - name: Build and Test
         run: mvn clean verify
 
-      - name: Set up Docker Buildx
-        if: github.event_name == 'push'
-        uses: docker/setup-buildx-action@v3
+#      - name: Set up Docker Buildx
+#        if: github.event_name == 'push'
+#        uses: docker/setup-buildx-action@v3
+#
+#      - name: Log in to Docker Hub
+#        if: github.event_name == 'push'
+#        uses: docker/login-action@v3
+#        with:
+#          username: ${{ secrets.DOCKERHUB_USERNAME }}
+#          password: ${{ secrets.DOCKERHUB_TOKEN }}
+#
+#      - name: Build and Push Docker Image
+#        if: github.event_name == 'push'
+#        uses: docker/build-push-action@v6
+#        with:
+#          context: .
+#          push: true
+#          tags: |
+#            vinaykarthikk/github-actions-demo:latest
+#            vinaykarthikk/github-actions-demo:${{ github.sha }}
+#
+#      - name: Run Docker Container
+#        if: github.event_name == 'push'
+#        run: |
+#          docker run -d \
+#            --name github-actions-demo \
+#            -p 8080:8080 \
+#            vinaykarthikk/github-actions-demo:latest
+#
+#      - name: Verify Container
+#        if: github.event_name == 'push'
+#        run: |
+#          docker ps
+#          docker logs github-actions-demo
 
-      - name: Log in to Docker Hub
+      - name: Configure AWS Credentials
         if: github.event_name == 'push'
-        uses: docker/login-action@v3
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
 
-      - name: Build and Push Docker Image
+      - name: Login to Amazon ECR
         if: github.event_name == 'push'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            vinaykarthikk/github-actions-demo:latest
-            vinaykarthikk/github-actions-demo:${{ github.sha }}
-            
-      - name: Run Docker Container
-        if: github.event_name == 'push'
-        run: |
-          docker run -d \
-            --name github-actions-demo \
-            -p 8080:8080 \
-            vinaykarthikk/github-actions-demo:latest
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Verify Container
+      - name: Build and Push Docker Image to ECR
         if: github.event_name == 'push'
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
+          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker ps
-          docker logs github-actions-demo
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+
+          docker tag $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY:latest
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+
