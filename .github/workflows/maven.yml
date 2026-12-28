@@ -43,8 +43,8 @@ jobs:
           context: .
           push: true
           tags: |
-            vinaykarthikk/jenkins-demo-actions:latest
-            vinaykarthikk/jenkins-demo-actions:${{ github.sha }}
+            vinaykarthikk/github-actions-demo:latest
+            vinaykarthikk/github-actions-demo:${{ github.sha }}
             
       - name: Run Docker Container
         if: github.event_name == 'push'
