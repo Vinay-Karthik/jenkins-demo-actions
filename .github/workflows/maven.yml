@@ -86,3 +86,18 @@ jobs:
           docker tag $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY:latest
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
 
+
+
+      - name: Deploy to EC2
+        if: github.event_name == 'push'
+        run: |
+          aws ssm send-command \
+            --instance-ids "${{ secrets.EC2_INSTANCE_ID }}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters '{"commands":[
+              "aws ecr get-login-password --region ap-south-1 | docker login --username AWS --password-stdin 575421623777.dkr.ecr.ap-south-1.amazonaws.com",
+              "docker pull 575421623777.dkr.ecr.ap-south-1.amazonaws.com/github-actions-demo:latest",
+              "docker rm -f github-actions-demo || true",
+              "docker run -d --name github-actions-demo -p 8080:9090 --restart unless-stopped 575421623777.dkr.ecr.ap-south-1.amazonaws.com/github-actions-demo:latest"
+            ]}'
+
