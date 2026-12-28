@@ -45,3 +45,17 @@ jobs:
           tags: |
             vinaykarthikk/jenkins-demo-actions:latest
             vinaykarthikk/jenkins-demo-actions:${{ github.sha }}
+            
+      - name: Run Docker Container
+        if: github.event_name == 'push'
+        run: |
+          docker run -d \
+            --name github-actions-demo \
+            -p 8080:8080 \
+            vinaykarthikk/github-actions-demo:latest
+
+      - name: Verify Container
+        if: github.event_name == 'push'
+        run: |
+          docker ps
+          docker logs github-actions-demo
