@@ -88,11 +88,15 @@ jobs:
 
 
 
-      - name: Deploy to EC2
+
+      - name: Deploy to Both EC2 Instances
         if: github.event_name == 'push'
+        env:
+          EC2_INSTANCE_ID_1: ${{ secrets.EC2_INSTANCE_ID }}
+          EC2_INSTANCE_ID_2: ${{ secrets.EC2_INSTANCE_ID_2 }}
         run: |
           aws ssm send-command \
-            --instance-ids "${{ secrets.EC2_INSTANCE_ID }}" \
+            --instance-ids "$EC2_INSTANCE_ID_1" "$EC2_INSTANCE_ID_2" \
             --document-name "AWS-RunShellScript" \
             --parameters '{"commands":[
               "aws ecr get-login-password --region ap-south-1 | docker login --username AWS --password-stdin 575421623777.dkr.ecr.ap-south-1.amazonaws.com",
@@ -100,4 +104,5 @@ jobs:
               "docker rm -f github-actions-demo || true",
               "docker run -d --name github-actions-demo -p 8080:9090 --restart unless-stopped 575421623777.dkr.ecr.ap-south-1.amazonaws.com/github-actions-demo:latest"
             ]}'
+
 
