@@ -1,5 +1,5 @@
 
-name: Maven Build and Docker Publish
+name: Maven Build and Deploy
 
 on:
   push:
@@ -7,8 +7,16 @@ on:
   pull_request:
     branches: [master]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deployment
+  cancel-in-progress: false
+
 jobs:
-  build:
+  build-and-test:
+    name: Build and Test
     runs-on: ubuntu-latest
 
     steps:
@@ -19,90 +27,115 @@ jobs:
         uses: actions/setup-java@v5
         with:
           java-version: '21'
-          distribution: 'temurin'
+          distribution: temurin
           cache: maven
 
       - name: Build and Test
         run: mvn clean verify
 
-#      - name: Set up Docker Buildx
-#        if: github.event_name == 'push'
-#        uses: docker/setup-buildx-action@v3
-#
-#      - name: Log in to Docker Hub
-#        if: github.event_name == 'push'
-#        uses: docker/login-action@v3
-#        with:
-#          username: ${{ secrets.DOCKERHUB_USERNAME }}
-#          password: ${{ secrets.DOCKERHUB_TOKEN }}
-#
-#      - name: Build and Push Docker Image
-#        if: github.event_name == 'push'
-#        uses: docker/build-push-action@v6
-#        with:
-#          context: .
-#          push: true
-#          tags: |
-#            vinaykarthikk/github-actions-demo:latest
-#            vinaykarthikk/github-actions-demo:${{ github.sha }}
-#
-#      - name: Run Docker Container
-#        if: github.event_name == 'push'
-#        run: |
-#          docker run -d \
-#            --name github-actions-demo \
-#            -p 8080:8080 \
-#            vinaykarthikk/github-actions-demo:latest
-#
-#      - name: Verify Container
-#        if: github.event_name == 'push'
-#        run: |
-#          docker ps
-#          docker logs github-actions-demo
+      - name: Upload Application JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: application-jar
+          path: target/*.jar
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to Production
+    needs: build-and-test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    environment:
+      name: production
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      CODEDEPLOY_APPLICATION: ${{ vars.CODEDEPLOY_APPLICATION }}
+      CODEDEPLOY_GROUP: ${{ vars.CODEDEPLOY_GROUP }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Download Application JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: application-jar
+          path: target/
 
       - name: Configure AWS Credentials
-        if: github.event_name == 'push'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Login to Amazon ECR
-        if: github.event_name == 'push'
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build and Push Docker Image to ECR
-        if: github.event_name == 'push'
+      - name: Build and Push Docker Image
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
-          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker build -t "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" .
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
-          docker tag $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY:latest
-          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
-
-
-
-
-      - name: Deploy to Both EC2 Instances
-        if: github.event_name == 'push'
-        env:
-          EC2_INSTANCE_ID_1: ${{ secrets.EC2_INSTANCE_ID }}
-          EC2_INSTANCE_ID_2: ${{ secrets.EC2_INSTANCE_ID_2 }}
+      - name: Prepare CodeDeploy Revision
         run: |
-          aws ssm send-command \
-            --instance-ids "$EC2_INSTANCE_ID_1" "$EC2_INSTANCE_ID_2" \
-            --document-name "AWS-RunShellScript" \
-            --parameters '{"commands":[
-              "aws ecr get-login-password --region ap-south-1 | docker login --username AWS --password-stdin 575421623777.dkr.ecr.ap-south-1.amazonaws.com",
-              "docker pull 575421623777.dkr.ecr.ap-south-1.amazonaws.com/github-actions-demo:latest",
-              "docker rm -f github-actions-demo || true",
-              "docker run -d --name github-actions-demo -p 8080:9090 --restart unless-stopped 575421623777.dkr.ecr.ap-south-1.amazonaws.com/github-actions-demo:latest"
-            ]}'
+          printf '%s' "$GITHUB_SHA" > image_tag
+          chmod +x scripts/*.sh
+          zip -r deployment.zip appspec.yml scripts image_tag
 
+      - name: Upload Revision to S3
+        run: |
+          S3_KEY="deployments/${GITHUB_SHA}.zip"
+          aws s3 cp deployment.zip "s3://${S3_BUCKET}/${S3_KEY}"
+          echo "S3_KEY=$S3_KEY" >> "$GITHUB_ENV"
 
+      - name: Create CodeDeploy Deployment
+        id: create-deployment
+        run: |
+          DEPLOYMENT_ID=$(aws deploy create-deployment \
+            --application-name "$CODEDEPLOY_APPLICATION" \
+            --deployment-group-name "$CODEDEPLOY_GROUP" \
+            --s3-location "bucket=$S3_BUCKET,key=$S3_KEY,bundleType=zip" \
+            --description "GitHub Actions deployment $GITHUB_SHA" \
+            --query deploymentId \
+            --output text)
+
+          echo "deployment_id=$DEPLOYMENT_ID" >> "$GITHUB_OUTPUT"
+          echo "Created deployment: $DEPLOYMENT_ID"
+
+      - name: Wait for Deployment
+        env:
+          DEPLOYMENT_ID: ${{ steps.create-deployment.outputs.deployment_id }}
+        run: |
+          for attempt in $(seq 1 60); do
+            STATUS=$(aws deploy get-deployment \
+              --deployment-id "$DEPLOYMENT_ID" \
+              --query 'deploymentInfo.status' \
+              --output text)
+
+            echo "Deployment status: $STATUS"
+
+            case "$STATUS" in
+              Succeeded)
+                echo "Deployment succeeded."
+                exit 0
+                ;;
+              Failed|Stopped)
+                echo "Deployment failed."
+                exit 1
+                ;;
+            esac
+
+            sleep 10
+          done
+
+          echo "Deployment timed out."
+          exit 1
