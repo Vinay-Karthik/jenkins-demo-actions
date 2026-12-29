@@ -48,7 +48,7 @@ WORKDIR /app
 
 COPY target/*.jar application.jar
 
-EXPOSE 8080
+EXPOSE 9090
 
 ENTRYPOINT ["java", "-jar", "application.jar"]
 
