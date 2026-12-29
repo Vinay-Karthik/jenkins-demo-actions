@@ -7,6 +7,7 @@ ECR_REPOSITORY="github-actions-demo"
 IMAGE_TAG_FILE="/opt/github-actions-demo/image_tag"
 CONTAINER_NAME="github-actions-demo"
 
+
 IMAGE_TAG=$(cat "$IMAGE_TAG_FILE")
 ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 IMAGE_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
